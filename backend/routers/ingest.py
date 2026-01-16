@@ -9,32 +9,15 @@ Provides endpoints for:
 """
 
 from fastapi import APIRouter, Request, HTTPException, BackgroundTasks
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 from typing import Optional, List
-from urllib.parse import urlparse
 import uuid
 
-from middleware.rate_limiter import limiter
 from services.graphiti_service import GraphitiService
 from services.openalex_service import OpenAlexService
 from services.tavily_service import TavilyService
 
 router = APIRouter()
-
-# Allowed domains for URL ingestion (security: prevent SSRF)
-ALLOWED_DOMAINS = {"teagasc.ie", "www.teagasc.ie"}
-
-
-def validate_url(url: str) -> bool:
-    """Validate that a URL is from an allowed domain and uses http/https."""
-    try:
-        parsed = urlparse(url)
-        return (
-            parsed.scheme in ("http", "https") and 
-            parsed.netloc.lower() in ALLOWED_DOMAINS
-        )
-    except Exception:
-        return False
 
 
 # ============== REQUEST MODELS ==============
@@ -64,16 +47,7 @@ class TavilyMapRequest(BaseModel):
 
 class TavilyIngestRequest(BaseModel):
     """Request model for ingesting specific URLs."""
-    urls: list[str] = Field(..., min_length=1, max_length=50, description="URLs to ingest (max 50)")
-    
-    @field_validator('urls')
-    @classmethod
-    def validate_urls(cls, urls: list[str]) -> list[str]:
-        """Validate all URLs are from allowed domains."""
-        for url in urls:
-            if not validate_url(url):
-                raise ValueError(f"URL not allowed: {url}. Only teagasc.ie URLs are permitted.")
-        return urls
+    urls: list[str]
 
 
 class TavilyScanRequest(BaseModel):
@@ -111,7 +85,6 @@ ingest_tasks: dict[str, IngestStatus] = {}
 # ============== OpenAlex Endpoints ==============
 
 @router.get("/openalex/scan")
-@limiter.limit("5/minute")
 async def scan_openalex_papers(
     request: Request,
     page: int = 1,
@@ -120,7 +93,6 @@ async def scan_openalex_papers(
 ):
     """
     Scan OpenAlex for Teagasc research papers.
-    Rate limited to 5 requests per minute.
     
     Args:
         page: Page number (1-indexed)
@@ -264,7 +236,6 @@ async def get_openalex_stats(request: Request):
 
 
 @router.post("/openalex/ingest")
-@limiter.limit("2/minute")
 async def ingest_openalex_papers(
     request: Request,
     ingest_request: OpenAlexIngestRequest,
@@ -272,7 +243,6 @@ async def ingest_openalex_papers(
 ):
     """
     Ingest selected papers from OpenAlex into the knowledge graph.
-    Rate limited to 2 requests per minute.
     
     Uses custom entity types for structured extraction of authors,
     institutions, and topics.
@@ -415,7 +385,6 @@ async def get_crawled_pages(request: Request):
 
 
 @router.post("/tavily/scan-changes")
-@limiter.limit("1/minute")
 async def scan_for_changes(
     request: Request,
     scan_request: TavilyScanRequest,
@@ -423,7 +392,6 @@ async def scan_for_changes(
 ):
     """
     Scan the website and compare against database to detect changes.
-    Rate limited to 1 request per minute.
     Returns new, updated, and unchanged pages.
     """
     graphiti_service: GraphitiService = request.app.state.graphiti
@@ -516,7 +484,6 @@ async def _scan_changes_task(
 
 
 @router.post("/tavily/crawl")
-@limiter.limit("1/minute")
 async def start_tavily_crawl(
     request: Request,
     crawl_request: TavilyCrawlRequest,
@@ -524,7 +491,6 @@ async def start_tavily_crawl(
 ):
     """
     Start a full crawl of teagasc.ie using Tavily Map + Extract APIs.
-    Rate limited to 1 request per minute.
     This will discover all pages and extract their content.
     """
     graphiti_service: GraphitiService = request.app.state.graphiti
@@ -669,7 +635,6 @@ async def _crawl_website_task(
 
 
 @router.post("/tavily/ingest-urls")
-@limiter.limit("2/minute")
 async def ingest_specific_urls(
     request: Request,
     ingest_request: TavilyIngestRequest,
@@ -677,7 +642,6 @@ async def ingest_specific_urls(
 ):
     """
     Ingest specific URLs into the knowledge graph.
-    Rate limited to 2 requests per minute.
     """
     graphiti_service: GraphitiService = request.app.state.graphiti
     
@@ -751,7 +715,6 @@ async def _ingest_urls_task(
 
 
 @router.post("/tavily/crawl-sitemap")
-@limiter.limit("1/minute")
 async def start_sitemap_crawl(
     request: Request,
     crawl_request: TavilySitemapCrawlRequest,
@@ -759,7 +722,6 @@ async def start_sitemap_crawl(
 ):
     """
     Start a comprehensive crawl of Teagasc.ie using their sitemap.
-    Rate limited to 1 request per minute.
     
     This endpoint:
     1. Fetches URLs from the Teagasc sitemap (filtered by content type)

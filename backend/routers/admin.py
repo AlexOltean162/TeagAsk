@@ -521,16 +521,16 @@ async def get_raw_relationships(
             detail="Knowledge graph service not available"
         )
     
-    limit = max(1, min(200, int(limit)))
+    limit = max(1, min(200, limit))
     
     try:
         if not graphiti_service.driver:
             raise HTTPException(status_code=503, detail="Database driver not available")
         
-        # Get raw relationships from papers to entities using parameterized query
-        query = """
+        # Get raw relationships from papers to entities
+        query = f"""
             MATCH (paper:Episodic)-[r:RELATES_TO]->(entity:Entity)
-            WHERE paper.group_id = $group_id
+            WHERE paper.group_id = 'research_papers'
             RETURN 
                 paper.name as paper_title,
                 type(r) as edge_type,
@@ -538,13 +538,10 @@ async def get_raw_relationships(
                 r.fact as fact,
                 entity.name as entity_name
             ORDER BY paper.name
-            LIMIT $limit
+            LIMIT {limit}
         """
         
-        records, _, _ = await graphiti_service.driver.execute_query(
-            query,
-            parameters={"group_id": "research_papers", "limit": limit}
-        )
+        records, _, _ = await graphiti_service.driver.execute_query(query)
         
         relationships = []
         for record in records or []:

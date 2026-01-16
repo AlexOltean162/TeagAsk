@@ -157,8 +157,8 @@ class TavilyService:
         return results
     
     def _hash_content(self, content: str) -> str:
-        """Generate a SHA-256 hash of the content for change detection."""
-        return hashlib.sha256(content.encode()).hexdigest()
+        """Generate a hash of the content for change detection."""
+        return hashlib.md5(content.encode()).hexdigest()
     
     async def _download_and_extract_pdf(self, url: str) -> Optional[dict]:
         """

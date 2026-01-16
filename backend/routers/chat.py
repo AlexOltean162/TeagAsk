@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Request, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from typing import Optional
-import re
 
 from middleware.rate_limiter import limiter
 from services.graphiti_service import GraphitiService
@@ -9,26 +8,11 @@ from services.openai_service import OpenAIService
 
 router = APIRouter()
 
-# UUID pattern for validating conversation IDs
-UUID_PATTERN = re.compile(
-    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
-    re.IGNORECASE
-)
-
 
 class ChatRequest(BaseModel):
-    """Chat request model with input validation."""
-    message: str = Field(
-        ...,
-        min_length=1,
-        max_length=2000,
-        description="User message (1-2000 characters)"
-    )
-    conversation_id: Optional[str] = Field(
-        None,
-        max_length=36,
-        description="Optional conversation ID (UUID format)"
-    )
+    """Chat request model."""
+    message: str
+    conversation_id: Optional[str] = None
 
 
 class Citation(BaseModel):

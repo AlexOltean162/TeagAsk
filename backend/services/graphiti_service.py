@@ -12,7 +12,6 @@ Implements custom entity types for:
 - SDGs (Sustainable Development Goals)
 """
 
-import logging
 from datetime import datetime
 from typing import Optional, List, Dict
 import uuid
@@ -30,7 +29,6 @@ from models import (
 )
 
 settings = get_settings()
-logger = logging.getLogger(__name__)
 
 # Group IDs for organizing episodes
 GROUP_RESEARCH_PAPERS = "research_papers"
@@ -87,9 +85,11 @@ class GraphitiService:
             await self.graphiti.build_indices_and_constraints()
             
             self.is_initialized = True
-            logger.info("Graphiti initialized with FalkorDB successfully")
+            print("[OK] Graphiti initialized with FalkorDB successfully")
         except Exception as e:
-            logger.error(f"Failed to initialize Graphiti: {e}", exc_info=True)
+            print(f"[ERROR] Failed to initialize Graphiti: {e}")
+            import traceback
+            traceback.print_exc()
             self.is_initialized = False
             raise
     
@@ -153,7 +153,7 @@ class GraphitiService:
             
             return formatted_results
         except Exception as e:
-            logger.error(f"Search error: {e}", exc_info=True)
+            print(f"Search error: {e}")
             return []
     
     def _determine_source_type(self, result) -> str:
@@ -185,27 +185,31 @@ class GraphitiService:
         if not self.graphiti:
             raise RuntimeError("Graphiti not initialized")
         
+        print(f"[INGEST] Starting research paper ingestion...")
+        
         # Prepare paper content
         title = paper.get("title", "Untitled")
-        logger.info(f"Ingesting research paper: {title[:60]}...")
+        print(f"[INGEST] Title: {title[:60]}...")
         
         abstract = paper.get("abstract", "")
         publication_date = paper.get("publication_date", datetime.now().isoformat())
         doi = paper.get("doi", "")
         openalex_id = paper.get("id", "")
         
-        logger.debug(f"Paper abstract: {len(abstract)} chars")
+        print(f"[INGEST] Preparing episode content... (abstract: {len(abstract)} chars)")
         
         # Format content for entity extraction
         episode_content = self._format_paper_content(paper)
         
-        logger.debug(f"Episode content prepared: {len(episode_content)} chars total")
+        print(f"[INGEST] Episode content prepared ({len(episode_content)} chars total)")
         
         # Parse publication date
         try:
             ref_time = datetime.fromisoformat(publication_date.replace('Z', '+00:00'))
-        except Exception:
+        except:
             ref_time = datetime.now()
+        
+        print(f"[INGEST] Calling Graphiti.add_episode() with custom types...")
         
         # Add episode to Graphiti WITH CUSTOM ENTITY/EDGE TYPES
         await self.graphiti.add_episode(
@@ -220,7 +224,7 @@ class GraphitiService:
             edge_types=EDGE_TYPES,
             edge_type_map=EDGE_TYPE_MAP,
         )
-        logger.info(f"Research paper episode added: {title[:50]}")
+        print(f"[INGEST] [OK] Research paper episode added with custom types!")
     
     def _format_paper_content(self, paper: dict) -> str:
         """
@@ -397,12 +401,12 @@ Sustainable Development Goals:
         crawled_at = page.get("crawled_at", datetime.now().isoformat())
         page_type = page.get("type", "html")
         
-        logger.info(f"Ingesting website page: {title[:50]}...")
+        print(f"[INGEST] Website page: {title[:50]}...")
         
         # Format content for entity extraction
         episode_content = self._format_webpage_content(page)
         
-        logger.debug(f"Content length: {len(episode_content)} chars")
+        print(f"[INGEST] Content length: {len(episode_content)} chars")
         
         # Add episode to Graphiti WITH CUSTOM ENTITY/EDGE TYPES
         await self.graphiti.add_episode(
@@ -417,7 +421,7 @@ Sustainable Development Goals:
             edge_types=EDGE_TYPES,
             edge_type_map=EDGE_TYPE_MAP,
         )
-        logger.info(f"Website page added: {url}")
+        print(f"[INGEST] [OK] Website page added with custom types!")
     
     def _format_webpage_content(self, page: dict) -> str:
         """
@@ -509,18 +513,15 @@ Content:
             raise RuntimeError("Graphiti not initialized")
         
         try:
-            # Use parameterized query to prevent injection
-            query = """
+            # Use string interpolation for FalkorDB query (it doesn't support params)
+            query = f"""
                 MATCH (e:Episodic) 
-                WHERE e.group_id = $group_id OR e.source_description STARTS WITH 'teagasc.ie|'
+                WHERE e.group_id = '{GROUP_WEBSITE_PAGES}' OR e.source_description STARTS WITH 'teagasc.ie|'
                 RETURN e.uuid as uuid, e.name as name, e.source_description as source_description,
                        e.created_at as created_at, e.group_id as group_id
                 ORDER BY e.created_at DESC
             """
-            records, _, _ = await self.driver.execute_query(
-                query, 
-                parameters={"group_id": GROUP_WEBSITE_PAGES}
-            )
+            records, _, _ = await self.driver.execute_query(query)
             
             pages = []
             for record in records or []:
@@ -543,7 +544,7 @@ Content:
             
             return pages
         except Exception as e:
-            logger.error(f"Error getting crawled pages: {e}")
+            print(f"Error getting crawled pages: {e}")
             return []
     
     async def get_crawled_urls_with_hashes(self) -> dict[str, str]:
@@ -562,15 +563,12 @@ Content:
             raise RuntimeError("Graphiti not initialized")
         
         try:
-            query = """
+            query = f"""
                 MATCH (e:Episodic) 
-                WHERE e.group_id = $group_id OR e.source_description STARTS WITH 'openalex:'
+                WHERE e.group_id = '{GROUP_RESEARCH_PAPERS}' OR e.source_description STARTS WITH 'openalex:'
                 RETURN e.source_description as source_description
             """
-            records, _, _ = await self.driver.execute_query(
-                query,
-                parameters={"group_id": GROUP_RESEARCH_PAPERS}
-            )
+            records, _, _ = await self.driver.execute_query(query)
             
             paper_ids = set()
             for record in records or []:
@@ -584,7 +582,7 @@ Content:
             
             return paper_ids
         except Exception as e:
-            logger.error(f"Error getting ingested paper IDs: {e}")
+            print(f"Error getting ingested paper IDs: {e}")
             return set()
     
     async def find_new_papers(self, papers_from_api: list[dict]) -> list[dict]:
@@ -654,19 +652,18 @@ Content:
         if not self.driver:
             raise RuntimeError("Graphiti not initialized")
         
-        # Use parameterized query to prevent injection
-        query = "MATCH (e:Episodic) WHERE e.source_description CONTAINS $url DETACH DELETE e"
-        await self.driver.execute_query(query, parameters={"url": url})
+        # Escape single quotes in URL for Cypher query
+        escaped_url = url.replace("'", "\\'")
+        query = f"MATCH (e:Episodic) WHERE e.source_description CONTAINS '{escaped_url}' DETACH DELETE e"
+        await self.driver.execute_query(query)
     
     async def delete_paper_by_id(self, openalex_id: str):
         """Delete a research paper episode by OpenAlex ID."""
         if not self.driver:
             raise RuntimeError("Graphiti not initialized")
         
-        # Use parameterized query to prevent injection
-        prefix = f"openalex:{openalex_id}"
-        query = "MATCH (e:Episodic) WHERE e.source_description STARTS WITH $prefix DETACH DELETE e"
-        await self.driver.execute_query(query, parameters={"prefix": prefix})
+        query = f"MATCH (e:Episodic) WHERE e.source_description STARTS WITH 'openalex:{openalex_id}' DETACH DELETE e"
+        await self.driver.execute_query(query)
     
     # ============== STATISTICS METHODS ==============
     
@@ -689,7 +686,7 @@ Content:
                 )
                 if records and len(records) > 0:
                     total_episodes = records[0].get("count", 0)
-            except Exception:
+            except:
                 pass
             
             # Count entity nodes
@@ -699,7 +696,7 @@ Content:
                 )
                 if records and len(records) > 0:
                     total_nodes = records[0].get("count", 0)
-            except Exception:
+            except:
                 pass
             
             # Count edges/relationships
@@ -709,39 +706,33 @@ Content:
                 )
                 if records and len(records) > 0:
                     total_edges = records[0].get("count", 0)
-            except Exception:
+            except:
                 pass
             
             # Count research papers (by group_id or source_description)
             try:
-                query = """
+                query = f"""
                     MATCH (e:Episodic) 
-                    WHERE e.group_id = $group_id OR e.source_description STARTS WITH 'openalex:'
+                    WHERE e.group_id = '{GROUP_RESEARCH_PAPERS}' OR e.source_description STARTS WITH 'openalex:'
                     RETURN count(e) as count
                 """
-                records, _, _ = await self.driver.execute_query(
-                    query,
-                    parameters={"group_id": GROUP_RESEARCH_PAPERS}
-                )
+                records, _, _ = await self.driver.execute_query(query)
                 if records and len(records) > 0:
                     research_papers = records[0].get("count", 0)
-            except Exception:
+            except:
                 pass
             
             # Count website pages (by group_id or source_description)
             try:
-                query = """
+                query = f"""
                     MATCH (e:Episodic) 
-                    WHERE e.group_id = $group_id OR e.source_description STARTS WITH 'teagasc.ie|'
+                    WHERE e.group_id = '{GROUP_WEBSITE_PAGES}' OR e.source_description STARTS WITH 'teagasc.ie|'
                     RETURN count(e) as count
                 """
-                records, _, _ = await self.driver.execute_query(
-                    query,
-                    parameters={"group_id": GROUP_WEBSITE_PAGES}
-                )
+                records, _, _ = await self.driver.execute_query(query)
                 if records and len(records) > 0:
                     website_pages = records[0].get("count", 0)
-            except Exception:
+            except:
                 pass
             
             return {
@@ -752,7 +743,7 @@ Content:
                 "website_pages": website_pages
             }
         except Exception as e:
-            logger.error(f"Stats error: {e}")
+            print(f"Stats error: {e}")
             return {
                 "total_episodes": 0,
                 "total_nodes": 0,
@@ -771,42 +762,35 @@ Content:
         if not self.driver:
             raise RuntimeError("Graphiti not initialized")
         
-        # Ensure limit is a safe integer
-        limit = max(1, min(500, int(limit)))
-        offset = max(0, int(offset))
-        
         try:
             if source_type == "research":
-                query = """
+                query = f"""
                     MATCH (e:Episodic) 
-                    WHERE e.group_id = $group_id OR e.source_description STARTS WITH 'openalex:'
+                    WHERE e.group_id = '{GROUP_RESEARCH_PAPERS}' OR e.source_description STARTS WITH 'openalex:'
                     RETURN e.uuid as uuid, e.name as name, e.source_description as source_description, 
                            e.created_at as created_at, e.content as content, e.group_id as group_id
                     ORDER BY e.created_at DESC
-                    SKIP $offset LIMIT $limit
+                    LIMIT {limit}
                 """
-                params = {"group_id": GROUP_RESEARCH_PAPERS, "limit": limit, "offset": offset}
             elif source_type == "website":
-                query = """
+                query = f"""
                     MATCH (e:Episodic) 
-                    WHERE e.group_id = $group_id OR e.source_description STARTS WITH 'teagasc.ie|'
+                    WHERE e.group_id = '{GROUP_WEBSITE_PAGES}' OR e.source_description STARTS WITH 'teagasc.ie|'
                     RETURN e.uuid as uuid, e.name as name, e.source_description as source_description,
                            e.created_at as created_at, e.content as content, e.group_id as group_id
                     ORDER BY e.created_at DESC
-                    SKIP $offset LIMIT $limit
+                    LIMIT {limit}
                 """
-                params = {"group_id": GROUP_WEBSITE_PAGES, "limit": limit, "offset": offset}
             else:
-                query = """
+                query = f"""
                     MATCH (e:Episodic) 
                     RETURN e.uuid as uuid, e.name as name, e.source_description as source_description,
                            e.created_at as created_at, e.content as content, e.group_id as group_id
                     ORDER BY e.created_at DESC
-                    SKIP $offset LIMIT $limit
+                    LIMIT {limit}
                 """
-                params = {"limit": limit, "offset": offset}
             
-            records, _, _ = await self.driver.execute_query(query, parameters=params)
+            records, _, _ = await self.driver.execute_query(query)
             
             episodes = []
             for record in records or []:
@@ -832,7 +816,9 @@ Content:
             
             return episodes
         except Exception as e:
-            logger.error(f"List episodes error: {e}", exc_info=True)
+            print(f"List episodes error: {e}")
+            import traceback
+            traceback.print_exc()
             return []
     
     async def delete_episode(self, episode_uuid: str):
@@ -840,23 +826,20 @@ Content:
         if not self.driver:
             raise RuntimeError("Graphiti not initialized")
         
-        # Use parameterized query to prevent injection
-        query = "MATCH (e:Episodic {uuid: $uuid}) DETACH DELETE e"
-        await self.driver.execute_query(query, parameters={"uuid": episode_uuid})
+        # Escape the UUID for safety
+        escaped_uuid = episode_uuid.replace("'", "\\'")
+        query = f"MATCH (e:Episodic {{uuid: '{escaped_uuid}'}}) DETACH DELETE e"
+        await self.driver.execute_query(query)
     
     async def get_graph_data(self, limit: int = 100) -> dict:
         """Get graph data for visualization."""
         if not self.driver:
             raise RuntimeError("Graphiti not initialized")
         
-        # Ensure limit is a safe integer
-        limit = max(1, min(1000, int(limit)))
-        
         try:
-            # Get nodes with parameterized limit
+            # Get nodes
             node_records, _, _ = await self.driver.execute_query(
-                "MATCH (n:Entity) RETURN n.uuid as uuid, n.name as name, labels(n) as labels LIMIT $limit",
-                parameters={"limit": limit}
+                f"MATCH (n:Entity) RETURN n.uuid as uuid, n.name as name, labels(n) as labels LIMIT {limit}"
             )
             
             nodes = []
@@ -869,15 +852,12 @@ Content:
                     "type": node_type
                 })
             
-            # Get edges with parameterized limit
-            edge_records, _, _ = await self.driver.execute_query(
-                """
+            # Get edges
+            edge_records, _, _ = await self.driver.execute_query(f"""
                 MATCH (a:Entity)-[r:RELATES_TO]->(b:Entity) 
                 RETURN a.uuid as source, b.uuid as target, r.name as label, type(r) as rel_type
-                LIMIT $limit
-                """,
-                parameters={"limit": limit}
-            )
+                LIMIT {limit}
+            """)
             
             edges = []
             for record in edge_records or []:
@@ -889,7 +869,9 @@ Content:
             
             return {"nodes": nodes, "edges": edges}
         except Exception as e:
-            logger.error(f"Graph data error: {e}", exc_info=True)
+            print(f"Graph data error: {e}")
+            import traceback
+            traceback.print_exc()
             return {"nodes": [], "edges": []}
     
     # ============== STRUCTURED ENTITY METHODS ==============
@@ -968,7 +950,7 @@ Content:
             
             return topics
         except Exception as e:
-            logger.error(f"Error getting topics: {e}")
+            print(f"Error getting topics: {e}")
             return []
     
     async def search_by_topic(
@@ -1151,7 +1133,7 @@ Content:
                         "papers_with_topics": records[0].get("papers_with_topics", 0),
                         "unique_topics": records[0].get("unique_topics", 0)
                     })
-            except Exception:
+            except:
                 pass
             
             # Check for paper-to-author relationships
@@ -1169,7 +1151,7 @@ Content:
                         "papers_with_authors": records[0].get("papers_with_authors", 0),
                         "unique_authors": records[0].get("unique_authors", 0)
                     })
-            except Exception:
+            except:
                 pass
             
             analysis["connectivity"] = connectivity_checks
@@ -1201,7 +1183,9 @@ Content:
             return analysis
             
         except Exception as e:
-            logger.error(f"Error analyzing graph: {e}", exc_info=True)
+            print(f"Error analyzing graph: {e}")
+            import traceback
+            traceback.print_exc()
             return {"error": str(e)}
     
     async def verify_paper_relationships(self, paper_title: str = None) -> dict:
@@ -1218,29 +1202,23 @@ Content:
             raise RuntimeError("Graphiti not initialized")
         
         try:
-            # Find a paper using parameterized query
+            # Find a paper
             if paper_title:
-                paper_query = """
+                paper_query = f"""
                     MATCH (p:Episodic)
-                    WHERE p.group_id = $group_id AND p.name CONTAINS $title
+                    WHERE p.group_id = 'research_papers' AND p.name CONTAINS '{paper_title[:50]}'
                     RETURN p.uuid as uuid, p.name as name, p.source_description as source_desc
                     LIMIT 1
                 """
-                paper_records, _, _ = await self.driver.execute_query(
-                    paper_query,
-                    parameters={"group_id": GROUP_RESEARCH_PAPERS, "title": paper_title[:50]}
-                )
             else:
                 paper_query = """
                     MATCH (p:Episodic)
-                    WHERE p.group_id = $group_id
+                    WHERE p.group_id = 'research_papers'
                     RETURN p.uuid as uuid, p.name as name, p.source_description as source_desc
                     LIMIT 1
                 """
-                paper_records, _, _ = await self.driver.execute_query(
-                    paper_query,
-                    parameters={"group_id": GROUP_RESEARCH_PAPERS}
-                )
+            
+            paper_records, _, _ = await self.driver.execute_query(paper_query)
             
             if not paper_records:
                 return {"error": "No research papers found"}
@@ -1248,9 +1226,9 @@ Content:
             paper = paper_records[0]
             paper_uuid = paper.get("uuid", "")
             
-            # Get all relationships for this paper using parameterized query
-            rel_query = """
-                MATCH (p:Episodic {uuid: $uuid})-[r:RELATES_TO]->(e:Entity)
+            # Get all relationships for this paper
+            rel_query = f"""
+                MATCH (p:Episodic {{uuid: '{paper_uuid}'}})-[r:RELATES_TO]->(e:Entity)
                 RETURN 
                     r.name as relationship_name,
                     r.fact as fact,
@@ -1260,10 +1238,7 @@ Content:
                 ORDER BY r.name
             """
             
-            rel_records, _, _ = await self.driver.execute_query(
-                rel_query,
-                parameters={"uuid": paper_uuid}
-            )
+            rel_records, _, _ = await self.driver.execute_query(rel_query)
             
             # Categorize relationships
             relationships = {
@@ -1319,7 +1294,9 @@ Content:
             }
             
         except Exception as e:
-            logger.error(f"Error verifying paper relationships: {e}", exc_info=True)
+            print(f"Error verifying paper relationships: {e}")
+            import traceback
+            traceback.print_exc()
             return {"error": str(e)}
     
     async def get_topic_hierarchy_sample(self) -> List[dict]:
@@ -1363,5 +1340,5 @@ Content:
             return topics
             
         except Exception as e:
-            logger.error(f"Error getting topic hierarchy: {e}")
+            print(f"Error getting topic hierarchy: {e}")
             return []

@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Send, Loader2, Leaf, BookOpen, ExternalLink, AlertCircle, Menu, X } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
+import Link from 'next/link'
 
 interface Citation {
   title: string
@@ -125,6 +126,12 @@ export default function ChatPage() {
           
           {/* Desktop nav */}
           <nav className="hidden md:flex items-center gap-6">
+            <Link 
+              href="/admin" 
+              className="text-sm font-medium text-muted-foreground hover:text-teagasc-green transition-colors"
+            >
+              Admin Dashboard
+            </Link>
             <a 
               href="https://www.teagasc.ie" 
               target="_blank" 
@@ -155,6 +162,13 @@ export default function ChatPage() {
               className="md:hidden border-t border-border bg-white"
             >
               <nav className="px-4 py-3 flex flex-col gap-2">
+                <Link 
+                  href="/admin" 
+                  className="text-sm font-medium text-muted-foreground hover:text-teagasc-green transition-colors py-2"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  Admin Dashboard
+                </Link>
                 <a 
                   href="https://www.teagasc.ie" 
                   target="_blank" 

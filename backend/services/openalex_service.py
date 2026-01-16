@@ -1,13 +1,10 @@
 import httpx
-import logging
 from typing import Optional, List
 import io
 
 from config import get_settings
-from utils.retry import retry_with_backoff, fetch_with_retry
 
 settings = get_settings()
-logger = logging.getLogger(__name__)
 
 # Teagasc institution ID in OpenAlex
 TEAGASC_INSTITUTION_ID = "i141766778"
@@ -19,14 +16,9 @@ class OpenAlexService:
     def __init__(self):
         self.base_url = "https://api.openalex.org"
         self.mailto = "teagask@example.com"  # For polite pool access
-        self.timeout = getattr(settings, 'openalex_timeout', 30)
         # Cache for topics to avoid redundant API calls
         self._topic_cache: dict = {}
     
-    @retry_with_backoff(
-        max_retries=3,
-        retryable_exceptions=(httpx.HTTPError, httpx.TimeoutException)
-    )
     async def fetch_teagasc_papers(
         self,
         page: int = 1,
@@ -55,13 +47,11 @@ class OpenAlexService:
             "mailto": self.mailto
         }
         
-        logger.debug(f"Fetching papers from OpenAlex: page={page}, per_page={per_page}")
-        
         async with httpx.AsyncClient() as client:
             response = await client.get(
                 f"{self.base_url}/works",
                 params=params,
-                timeout=self.timeout
+                timeout=30.0
             )
             response.raise_for_status()
             data = response.json()
@@ -70,13 +60,8 @@ class OpenAlexService:
         for work in data.get("results", []):
             papers.append(self._parse_work(work))
         
-        logger.info(f"Fetched {len(papers)} papers from OpenAlex")
         return papers
     
-    @retry_with_backoff(
-        max_retries=3,
-        retryable_exceptions=(httpx.HTTPError, httpx.TimeoutException)
-    )
     async def fetch_paper_details(self, paper_id: str) -> dict:
         """
         Fetch detailed information about a specific paper.
@@ -87,13 +72,11 @@ class OpenAlexService:
         Returns:
             Paper details including full text if available
         """
-        logger.debug(f"Fetching paper details for {paper_id}")
-        
         async with httpx.AsyncClient() as client:
             response = await client.get(
                 f"{self.base_url}/works/{paper_id}",
                 params={"mailto": self.mailto},
-                timeout=self.timeout
+                timeout=30.0
             )
             response.raise_for_status()
             work = response.json()
@@ -104,9 +87,18 @@ class OpenAlexService:
         # Graphiti will work with the abstract and metadata instead.
         # To enable: uncomment the code below (warning: very slow)
         
+        # Try to fetch full text from PDF if available
+        # pdf_url = paper.get("pdf_url")
+        # if pdf_url:
+        #     try:
+        #         full_text = await self._extract_pdf_text(pdf_url)
+        #         paper["full_text"] = full_text
+        #     except Exception as e:
+        #         print(f"Could not extract PDF text: {e}")
+        #         paper["full_text"] = ""
+        
         paper["full_text"] = ""  # Skip PDF extraction for performance
         
-        logger.debug(f"Fetched paper: {paper.get('title', 'Unknown')[:50]}")
         return paper
     
     def _parse_work(self, work: dict) -> dict:
@@ -324,13 +316,9 @@ class OpenAlexService:
             return full_text
             
         except Exception as e:
-            logger.warning(f"PDF extraction error for {pdf_url}: {e}")
+            print(f"PDF extraction error: {e}")
             return ""
     
-    @retry_with_backoff(
-        max_retries=3,
-        retryable_exceptions=(httpx.HTTPError, httpx.TimeoutException)
-    )
     async def search_papers(
         self,
         query: str,
@@ -358,13 +346,11 @@ class OpenAlexService:
             "mailto": self.mailto
         }
         
-        logger.debug(f"Searching OpenAlex for: {query}")
-        
         async with httpx.AsyncClient() as client:
             response = await client.get(
                 f"{self.base_url}/works",
                 params=params,
-                timeout=self.timeout
+                timeout=30.0
             )
             response.raise_for_status()
             data = response.json()
@@ -375,10 +361,6 @@ class OpenAlexService:
         
         return papers
     
-    @retry_with_backoff(
-        max_retries=3,
-        retryable_exceptions=(httpx.HTTPError, httpx.TimeoutException)
-    )
     async def get_total_papers_count(self) -> int:
         """Get total count of available Teagasc papers with abstracts."""
         params = {
@@ -391,19 +373,13 @@ class OpenAlexService:
             response = await client.get(
                 f"{self.base_url}/works",
                 params=params,
-                timeout=self.timeout
+                timeout=30.0
             )
             response.raise_for_status()
             data = response.json()
         
-        count = data.get("meta", {}).get("count", 0)
-        logger.debug(f"Total Teagasc papers count: {count}")
-        return count
+        return data.get("meta", {}).get("count", 0)
     
-    @retry_with_backoff(
-        max_retries=3,
-        retryable_exceptions=(httpx.HTTPError, httpx.TimeoutException)
-    )
     async def search_topics(self, query: str, per_page: int = 10) -> List[dict]:
         """
         Search OpenAlex topics by name/keywords.
@@ -427,7 +403,7 @@ class OpenAlexService:
             response = await client.get(
                 f"{self.base_url}/topics",
                 params=params,
-                timeout=self.timeout
+                timeout=30.0
             )
             response.raise_for_status()
             data = response.json()
@@ -461,7 +437,7 @@ class OpenAlexService:
                 response = await client.get(
                     f"{self.base_url}/topics/{topic_id.replace('https://openalex.org/', '')}",
                     params={"mailto": self.mailto},
-                    timeout=self.timeout
+                    timeout=30.0
                 )
                 response.raise_for_status()
                 topic = response.json()
@@ -471,7 +447,7 @@ class OpenAlexService:
                 self._topic_cache[parsed["openalex_id"]] = parsed
                 return parsed
             except Exception as e:
-                logger.warning(f"Error fetching topic {topic_id}: {e}")
+                print(f"Error fetching topic {topic_id}: {e}")
                 return None
     
     def _parse_topic_full(self, topic: dict) -> dict:
