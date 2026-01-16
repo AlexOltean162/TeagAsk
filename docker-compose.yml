@@ -1,0 +1,82 @@
+version: '3.8'
+
+services:
+  # FalkorDB - Open source graph database with vector support and built-in browser
+  # Includes both the database (port 6379) and visualization browser (port 3001)
+  # Compatible with Graphiti and includes vector similarity functions
+  falkordb:
+    image: falkordb/falkordb:latest
+    container_name: teagask-falkordb
+    ports:
+      - "6379:6379"   # Redis protocol (database)
+      - "7687:7687"   # Bolt protocol (Neo4j compatible)
+      - "3001:3000"   # FalkorDB Browser (visualization UI)
+    volumes:
+      - falkordb_data:/data
+    environment:
+      - NEXTAUTH_URL=http://localhost:3001
+      - TIMEOUT=120000
+      - GRAPH.QUERY_MEM_CAPACITY=1073741824
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: teagask-backend
+    ports:
+      - "8000:8000"
+    environment:
+      # FalkorDB connection - use service name in Docker network
+      - FALKORDB_HOST=falkordb
+      - FALKORDB_PORT=6379
+      - FALKORDB_DATABASE=research_papers
+      # Legacy Neo4j vars (kept for compatibility)
+      - NEO4J_URI=bolt://falkordb:7687
+      - NEO4J_USER=
+      - NEO4J_PASSWORD=
+    env_file:
+      - ./backend/.env
+    depends_on:
+      falkordb:
+        condition: service_healthy
+    restart: unless-stopped
+
+  backend-admin:
+    build:
+      context: ./backend-admin
+      dockerfile: Dockerfile
+    container_name: teagask-backend-admin
+    ports:
+      - "8001:8001"
+    environment:
+      - FALKORDB_HOST=falkordb
+      - FALKORDB_PORT=6379
+      - FALKORDB_DATABASE=research_papers
+      - REDIS_URL=redis://falkordb:6379
+    env_file:
+      - ./backend-admin/.env
+    depends_on:
+      falkordb:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: teagask-frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+      - backend-admin
+    restart: unless-stopped
+
+volumes:
+  falkordb_data:
